@@ -28,6 +28,7 @@ export default class Game {
     dublets_in_a_row: number;
     state: string;
     extraTurn: boolean;
+    lastRoll: number;
     events: GameEvent[];
 
     constructor(players: Player[]) {
@@ -38,7 +39,14 @@ export default class Game {
         this.dublets_in_a_row = 0;
         this.state = "WAITING_FOR_ROLL";
         this.extraTurn = false;
+        this.lastRoll = 0;
         this.events = [];
+    }
+
+    private awardPassStart(player: Player): void {
+        const startBonus = this.board.spaces[0]?.baseRent ?? 200;
+        player.accountBalance += startBonus;
+        this.emit(`Gracz: ${player.name} przechodzi przez Start i otrzymuje ${startBonus}$ stypendium`);
     }
 
     private emit(message: string): void {
@@ -103,6 +111,7 @@ export default class Game {
                     dice1 = Math.floor(Math.random() * 6) + 1;
                     dice2 = Math.floor(Math.random() * 6) + 1;
                     const totalRoll = dice1 + dice2;
+                    this.lastRoll = totalRoll;
 
                     if (dice1 === dice2) {
                         activePlayer.position = (activePlayer.position + totalRoll) % 40;
@@ -170,6 +179,11 @@ export default class Game {
 
                 case "PROPERTY":
                     if (currentSpace.ownerID != null) {
+                        if (currentSpace.ownerID === activePlayer.id) {
+                            this.emit(`Gracz ${activePlayer.name} staje na własnym kierunku ${currentSpace.name}.`);
+                            this.endTurn();
+                            break;
+                        }
                         let totalInGroup = 0;
                         let ownedByPlayer = 0;
                         let monopol = false;
@@ -226,6 +240,11 @@ export default class Game {
 
                 case "STATION":
                     if (currentSpace.ownerID != null) {
+                        if (currentSpace.ownerID === activePlayer.id) {
+                            this.emit(`Gracz ${activePlayer.name} staje na własnej miejscówce ${currentSpace.name}.`);
+                            this.endTurn();
+                            break;
+                        }
                         let ownedByPlayer = 0;
                         const owner = this.getPlayerOfThrow(currentSpace.ownerID);
 
@@ -257,6 +276,51 @@ export default class Game {
                             this.endTurn();
                         }
                     }
+                    break;
+
+                case "UTILITY":
+                    if (currentSpace.ownerID != null) {
+                        if (currentSpace.ownerID === activePlayer.id) {
+                            this.emit(`Gracz ${activePlayer.name} staje na własnym polu ${currentSpace.name}.`);
+                            this.endTurn();
+                            break;
+                        }
+                        let ownedByPlayer = 0;
+                        const owner = this.getPlayerOfThrow(currentSpace.ownerID);
+
+                        for (let i = 0; i < this.board.spaces.length; i++) {
+                            const space = this.board.spaces[i];
+                            if (space.type === currentSpace.type && space.ownerID === owner.id) {
+                                ownedByPlayer++;
+                            }
+                        }
+
+                        const multiplier = ownedByPlayer >= 2 ? 10 : 4;
+                        const rent = this.lastRoll * multiplier;
+
+                        if (activePlayer.accountBalance >= rent) {
+                            activePlayer.accountBalance -= rent;
+                            owner.accountBalance += rent;
+                            this.emit(`Gracz ${activePlayer.name} staje na polu ${currentSpace.name}, gracz ${owner.name} posiada ${ownedByPlayer} pól tego typu. Gracz ${activePlayer.name} płaci ${rent}`);
+                            this.endTurn();
+                        } else {
+                            this.declareBankruptcy(activePlayer, owner);
+                        }
+                    }
+                    else {
+                        if (activePlayer.accountBalance >= currentSpace.price) {
+                            this.state = "WAITING_FOR_BUY_DECISION";
+                        }
+                        else {
+                            this.emit(`Gracz ${activePlayer.name} ma za mało pieniędzy by kupić pole: ${currentSpace.name}`);
+                            this.endTurn();
+                        }
+                    }
+                    break;
+
+                case "PARKING":
+                    this.emit(`Gracz: ${activePlayer.name} ma okienko i odpoczywa na polu ${currentSpace.name}`);
+                    this.endTurn();
                     break;
 
                 case "GO_TO_PRISON":
@@ -306,7 +370,11 @@ export default class Game {
                             break;
 
                         case "MOVE_TO_SPACE":
+                            const previousPosition = activePlayer.position;
                             activePlayer.position = card.value;
+                            if (card.value !== 0 && card.value < previousPosition) {
+                                this.awardPassStart(activePlayer);
+                            }
                             this.emit(`Gracz ${activePlayer.name} przenosi się na pole ${card.value}`);
                             this.checkSpace();
                             break;
@@ -378,12 +446,14 @@ export default class Game {
 
             if (activePlayer.inPrison === true) {
                 this.state = "IN_PRISON_DECISION";
+                return;
             }
 
             let dice1: number, dice2: number;
             dice1 = Math.floor(Math.random() * 6) + 1;
             dice2 = Math.floor(Math.random() * 6) + 1;
             const totalRoll = dice1 + dice2;
+            this.lastRoll = totalRoll;
 
             if (dice1 === dice2) {
                 this.dublets_in_a_row++;
@@ -402,7 +472,12 @@ export default class Game {
                 return;
             }
             else {
-                activePlayer.position = (activePlayer.position + totalRoll) % 40;
+                const rawPosition = activePlayer.position + totalRoll;
+                const newPosition = rawPosition % 40;
+                if (rawPosition >= 40 && newPosition !== 0) {
+                    this.awardPassStart(activePlayer);
+                }
+                activePlayer.position = newPosition;
             }
             this.emit(`Gracz: ${activePlayer.name} wyrzuca ${totalRoll}. Nowa pozycja: ${activePlayer.position}`);
             this.state = "FIELD_CHECKING";

@@ -1,4 +1,4 @@
-﻿[
+[
   {
     "id": 1,
     "text": "Dostajesz stypendium rektora. Odbierasz 200$.",
@@ -117,7 +117,7 @@
     "id": 20,
     "text": "Masz dwugodzinne okienko. Przejdź do Biblioteki. Jeśli przechodzisz przez Start, pobierz 200$.",
     "type": "MOVE_TO_SPACE",
-    "value": 35
+    "value": 15
   },
   {
     "id": 21,
