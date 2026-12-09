@@ -5,11 +5,9 @@ import { useRouter } from 'vue-router'
 const router = useRouter()
 
 const czyLogowanie = ref(true)
-
 const nazwaUzytkownika = ref('')
 const haslo = ref('')
 const powtorzHaslo = ref('')
-
 const komunikat = ref('')
 
 function zmienFormularz() {
@@ -17,40 +15,49 @@ function zmienFormularz() {
   komunikat.value = ''
 }
 
-function sprawdzHasla() {
+async function zaloguj() {
   komunikat.value = ''
 
-  if (!nazwaUzytkownika.value || !haslo.value || !powtorzHaslo.value) {
-    komunikat.value = 'Uzupełnij wszystkie pola!'
-    return
+  try {
+    const odpowiedz = await fetch('http://localhost:3000/users/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: nazwaUzytkownika.value,
+        password: haslo.value
+      })
+    })
+
+    const dane = await odpowiedz.json()
+
+    if (odpowiedz.ok) {
+      localStorage.setItem('token', dane.accessToken)
+      router.push('/lobby')
+    } else {
+      komunikat.value = 'Nieprawidłowa nazwa użytkownika lub hasło.'
+    }
+  } catch {
+    komunikat.value = 'Nie udało się połączyć z serwerem.'
   }
+}
+
+async function zarejestruj() {
+  komunikat.value = ''
 
   if (haslo.value.length < 6) {
-    komunikat.value = 'Hasło musi mieć co najmniej 6 znaków!'
+    komunikat.value = 'Hasło musi mieć co najmniej 6 znaków.'
     return
   }
 
   if (haslo.value !== powtorzHaslo.value) {
-    komunikat.value = 'Podane hasła nie są takie same!'
+    komunikat.value = 'Hasła nie są takie same.'
     return
   }
 
-  komunikat.value = 'Formularz jest poprawny!'
-  return true
-}
-
-async function zarejestrujUzytkownika() {
-  komunikat.value = ''
-
-  if (!sprawdzHasla()) {
-    return
-  }
-    try {
+  try {
     const odpowiedz = await fetch('http://localhost:3000/users/register', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: nazwaUzytkownika.value,
         password: haslo.value
@@ -64,88 +71,102 @@ async function zarejestrujUzytkownika() {
     } else {
       komunikat.value = dane.message || 'Nie udało się utworzyć konta.'
     }
-  } catch (blad) {
+  } catch {
     komunikat.value = 'Nie udało się połączyć z serwerem.'
   }
 }
-
-async function zalogujUzytkownika() {
-  komunikat.value = ''
-
-  if (!nazwaUzytkownika.value || !haslo.value) {
-    komunikat.value = 'Uzupełnij wszystkie pola!'
-    return
-  }
-
-  try {
-    const odpowiedz = await fetch('http://localhost:3000/users/login', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        username: nazwaUzytkownika.value,
-        password: haslo.value
-      })
-    })
-
-    const dane = await odpowiedz.json()
-
-    if (odpowiedz.ok) {
-     localStorage.setItem('token', dane.accessToken)
-     router.push('/lobby')
-    }else {
-      komunikat.value = 'Nieprawidłowa nazwa użytkownika lub hasło.'
-    }
-  } catch (blad) {
-    komunikat.value = 'Nie udało się połączyć z serwerem.'
-  }
-}
-
 </script>
 
 <template>
-  <div>
-    <h1 v-if="czyLogowanie">Logowanie</h1>
-    <h1 v-else>Rejestracja</h1>
+  <div class="strona">
+    <div class="formularz">
+      <h1>PoliPoly</h1>
 
-    <form @submit.prevent>
-      <div>
+      <h2>{{ czyLogowanie ? 'Logowanie' : 'Rejestracja' }}</h2>
+
+      <form @submit.prevent="czyLogowanie ? zaloguj() : zarejestruj()">
         <label>Nazwa użytkownika:</label>
-        <input v-model="nazwaUzytkownika" type="text">
-      </div>
+        <input v-model="nazwaUzytkownika" type="text" required>
 
-      <div>
         <label>Hasło:</label>
-        <input v-model="haslo" type="password">
-      </div>
+        <input v-model="haslo" type="password" required>
 
-      <div v-if="!czyLogowanie">
-        <label>Powtórz hasło:</label>
-        <input v-model="powtorzHaslo" type="password">
-      </div>
+        <div v-if="!czyLogowanie">
+          <label>Powtórz hasło:</label>
+          <input v-model="powtorzHaslo" type="password" required>
+        </div>
 
-      <button type="button" @click="zarejestrujUzytkownika" v-if="!czyLogowanie">
-       Zarejestruj się
-      </button>
+        <button type="submit">
+          {{ czyLogowanie ? 'Zaloguj się' : 'Zarejestruj się' }}
+        </button>
+      </form>
 
-      <button type="button" @click="zalogujUzytkownika" v-else>
-        Zaloguj się
-      </button>
-    </form>
+      <p v-if="czyLogowanie">
+        Nie masz konta?
+        <button class="link" @click="zmienFormularz">
+          Zarejestruj się
+        </button>
+      </p>
 
-    <p v-if="czyLogowanie">
-      Nie masz konta?
-      <button @click="zmienFormularz">Zarejestruj się</button>
-    </p>
+      <p v-else>
+        Masz już konto?
+        <button class="link" @click="zmienFormularz">
+          Zaloguj się
+        </button>
+      </p>
 
-    <p v-else>
-      Masz już konto?
-      <button @click="zmienFormularz">Zaloguj się</button>
-    </p>
-
-    <p v-if="komunikat">
-      {{ komunikat }}
-    </p>
+      <p>{{ komunikat }}</p>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.strona {
+  min-height: 85vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background-color: #eeeeee;
+  padding: 20px;
+}
+
+.formularz {
+  width: 350px;
+  padding: 25px;
+  background-color: white;
+  text-align: center;
+}
+
+h1 {
+  color: #a32121;
+}
+
+label {
+  display: block;
+  text-align: left;
+  margin-top: 15px;
+}
+
+input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #cccccc;
+}
+
+button {
+  width: 100%;
+  padding: 10px;
+  margin-top: 15px;
+  background-color: #a32121;
+  color: white;
+  border: none;
+  cursor: pointer;
+}
+
+.link {
+  width: auto;
+  background: none;
+  color: #a32121;
+  text-decoration: underline;
+}
+</style>
