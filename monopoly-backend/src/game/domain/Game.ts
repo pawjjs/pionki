@@ -6,61 +6,30 @@ import {DeckFactory} from "./decks/DeckFactory.js";
 import {Board, BoardMoveResult, SpaceType} from './Board.js';
 import {Manager} from "./managers/Manager.js";
 import {
-  Card,
-  CashCard,
-  OnePlayerPayManyPlayersCard,
-  PrisonExitCard,
-  ReplaceIntoPrisonCard,
-  ReplacePlayerDeltaCard,
-  ReplacePlayerOnPositionCard,
-  ReplaceToNearestStation,
-  ReplaceToNearestUtility,
+    Card,
+    CashCard,
+    ManyPlayersPayOnePlayerCard,
+    OnePlayerPayManyPlayersCard,
+    PlayerPayForHisHousesCard,
+    PrisonExitCard,
+    ReplaceIntoPrisonCard,
+    ReplacePlayerDeltaCard,
+    ReplacePlayerOnPositionCard,
+    ReplaceToNearestStation,
+    ReplaceToNearestUtility,
 } from './decks/cards.js';
+import {PlayersQueue} from "./PlayersQueue.js";
 
 enum GameState {
     Normal,
     WaitForBuyDecision
 }
 
+type WaitForBuyDecision = {playerId:string, spaceId:string, propertyType:SpaceType};
+
 type MoveOperation = (x:BoardMoveResult) => void;
 type CardOperation = (card:Card, playerId:string) => void;
 
-class PlayersQueue {
-    #players:string[];
-    #notActivePlayers:Set<string>;
-    #currentIndex:number;
-
-    constructor(playersId:string[]) {
-        this.#players = playersId;
-        this.#currentIndex = Math.floor(Math.random() * this.#players.length);
-    }
-
-    nextTurn(){
-        for(
-            let i = this.#currentIndex + 1;
-            i % this.#players.length !== this.#currentIndex;
-            i = (i+1)%this.#players.length
-        ){
-            if (!this.#notActivePlayers.has(this.#players[i])){
-                this.#currentIndex = i;
-                return;
-            }
-        }
-        throw Error("No players for next turn")
-    }
-
-    getByCurrentTurnPlayer():string{
-        if (this.#notActivePlayers.has(this.#players[this.#currentIndex]))
-            throw Error("Current turn point to not active player");
-
-        return this.#players[this.#currentIndex];
-    }
-
-    removePlayer(playerId:string){
-        this.#notActivePlayers.add(playerId);
-    }
-
-}
 
 export class Game {
 
@@ -68,6 +37,7 @@ export class Game {
 
     #playersCash:Map<string, number>;
     #playersInPrison:Set<string>;
+    #waitingForBuyDecisionPlayer:WaitForBuyDecision|null;
 
     #taxes:Map<string, number> = new Map<string, number>([["4", 100], ["38", 200]]);
 
@@ -95,6 +65,7 @@ export class Game {
         this.#playersInPrison = new Set<string>;
         this.#state = GameState.Normal;
         this.#board = new Board(playersId);
+        this.#waitingForBuyDecisionPlayer = null;
     }
 
     #getPlayerCash(playerId:string):number{
@@ -112,6 +83,36 @@ export class Game {
         let tax = this.#taxes.get(position)
         if (tax === undefined) throw Error("No tax find on this position")
         return tax;
+    }
+
+    #getManagerBySpaceType(spaceType:SpaceType):Manager{
+        if (spaceType === SpaceType.Street) return this.#streetManager;
+        else if (spaceType === SpaceType.Station) return this.#stationManager;
+        else if (spaceType === SpaceType.Utility) return this.#utilityManager;
+        else throw Error("Not find manager for this space type");
+    }
+
+    buyProperty(playerId:string){
+        let waitedPlayerInfo = this.#waitingForBuyDecisionPlayer;
+        if (waitedPlayerInfo === null || waitedPlayerInfo.playerId !== playerId) throw Error("Player have no permissions for buy this property");
+
+        let playerCash = this.#getPlayerCash(playerId);
+        let propertyManager = this.#getManagerBySpaceType(waitedPlayerInfo.propertyType);
+        if (playerCash < propertyManager.getPropertyPrice(waitedPlayerInfo.spaceId)) throw Error("Player have no money for buy this property");
+        let newPlayerCash = playerCash - propertyManager.getPropertyPrice(waitedPlayerInfo.spaceId)
+        this.#setPlayerCash(playerId, newPlayerCash);
+        propertyManager.makePropertyOwner(playerId, waitedPlayerInfo.spaceId);
+        this.#events.push({
+            type:"PLAYER_BUY_PROPERTY",
+            playerId:playerId,
+            propertyPrice:propertyManager.getPropertyPrice(waitedPlayerInfo.spaceId),
+            newPlayerCash:newPlayerCash,
+            propertyId:waitedPlayerInfo.spaceId,
+            propertyType:waitedPlayerInfo.propertyType.toString()
+        });
+        this.#state = GameState.Normal;
+
+
     }
 
     doMove(){
@@ -133,6 +134,7 @@ export class Game {
         }
         this.#applySpaceAction(moveResult);
     }
+
 
     #removePlayer(playerId:string){
         this.#playersCash.delete(playerId);
@@ -163,6 +165,12 @@ export class Game {
         action(moveResult);
     }
 
+    #applyCardAction(playerId:string, card:Card){
+        let action = this.#cardsActions.get(card.constructor);
+        if (action === undefined) throw Error("Not implemented action for this card");
+        action(card, playerId);
+    }
+
     #processStayingInPropertySpace(manager:Manager, boardMoveResult:BoardMoveResult, eventName:string):void{
          let propertyOwnerId = manager.getPropertyOwner(boardMoveResult.positions[1]);
                 if (propertyOwnerId !== null){
@@ -183,8 +191,8 @@ export class Game {
                 }
                 else {
                     if (this.#getPlayerCash(boardMoveResult.playerId) > manager.getPropertyPrice(boardMoveResult.positions[1])){
-                        this.#state =
-                        this.#events.push({type:"WAIT_FOR_BUY_DECISION", playerId:boardMoveResult.playerId});
+                        this.#state = GameState.WaitForBuyDecision;
+                        this.#state = this.#events.push({type:"WAIT_FOR_BUY_DECISION", playerId:boardMoveResult.playerId});
                     }
                 }
     }
@@ -218,9 +226,20 @@ export class Game {
                     newPlayerPosition:10});
                 this.#bankruptsRemove();
             }],
+            [SpaceType.Chance, r => {
+                let card = this.#chanceDeck.getCard();
+                if (card === null) return;
+                this.#applyCardAction(r.playerId, card);
+            }],
+            [SpaceType.CommunityChest, r => {
+                let card = this.#communityChestDeck.getCard();
+                if (card === null) return;
+                this.#applyCardAction(r.playerId, card);
+            }],
 
             [SpaceType.Prison, r => {return}],
-            [SpaceType.Nothing, r => {return}]
+            [SpaceType.Nothing, r => {return}],
+
 
         ]
     )
@@ -261,7 +280,7 @@ export class Game {
             }],
             [ReplaceToNearestUtility.constructor, (c, playerId) => {
                 let card = c as ReplaceToNearestUtility;
-                let boardResult = this.#board.moveForwardToNearbySpaceWithType(playerId, SpaceType.Station);
+                let boardResult = this.#board.moveForwardToNearbySpaceWithType(playerId, SpaceType.Utility);
                 this.#events.push({type:"REPLACE_TO_NEAREST_UTILITY_CARD", details:boardResult, cardId:card.cardId});
                 this.#applySpaceAction(boardResult);
             }],
@@ -274,7 +293,7 @@ export class Game {
                 this.#setPlayerCash(boardResult.playerId, currentPlayerCash - tax);
                 this.#board.movePlayerToPrison(boardResult.playerId);
                 this.#events.push({
-                    type:"REPLACED_TO_PRISON_CARD",
+                    type:"REPLACE_TO_PRISON_CARD",
                     playerId:boardResult.playerId,
                     tax:tax,
                     newPlayerCash:currentPlayerCash - tax,
@@ -291,8 +310,38 @@ export class Game {
                 let card = c as OnePlayerPayManyPlayersCard;
                 let payPlayerCash = this.#getPlayerCash(playerId);
                 let newPayPlayerCash = payPlayerCash - (this.#playersCash.size - 1)*card.cash;
+                this.#setPlayerCash(playerId,newPayPlayerCash);
+                this.#playersCash.entries().forEach(([k, v]) => {
+                    if (k !== playerId) this.#setPlayerCash(k, this.#getPlayerCash(k) + card.cash);
+                })
+                this.#events.push({type:"ONE_PLAYER_PAY_MANY_PLAYERS_CARD", playerId:playerId, cash:card.cash, cardId:card.cardId});
+                this.#bankruptsRemove()
+            }],
 
+            [ManyPlayersPayOnePlayerCard.constructor, (c, playerId) => {
+                let card = c as ManyPlayersPayOnePlayerCard;
+                let payPlayerCash = this.#getPlayerCash(playerId);
+                let newPayPlayerCash = payPlayerCash + (this.#playersCash.size - 1)*card.cash;
+                this.#setPlayerCash(playerId,newPayPlayerCash);
+                this.#playersCash.entries().forEach(([k, v]) => {
+                    if (k !== playerId) this.#setPlayerCash(k, this.#getPlayerCash(k) - card.cash);
+                })
+                this.#events.push({type:"MANY_PLAYERS_PAY_ONE_PLAYER_CARD", playerId:playerId, cash:card.cash, cardId:card.cardId});
+                this.#bankruptsRemove();
+            }],
 
+            [PlayerPayForHisHousesCard.constructor, (c, playerId) => {
+                let card = c as PlayerPayForHisHousesCard;
+                let newPlayerCash = this.#getPlayerCash(playerId) - this.#streetManager.getCountOfPlayerHouses(playerId)*card.cash;
+                this.#setPlayerCash(playerId, newPlayerCash);
+                this.#events.push({
+                    type:"PLAYER_PAY_FOR_HIS_HOUSES_CARD",
+                    playerId:playerId,
+                    cash:this.#streetManager.getCountOfPlayerHouses(playerId)*card.cash,
+                    newPlayerCash:newPlayerCash
+                });
+                this.#bankruptsRemove();
             }]
+
     ]);
 }

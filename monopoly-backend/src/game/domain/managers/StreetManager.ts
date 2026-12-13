@@ -162,6 +162,13 @@ export class StreetManager implements Manager{
 
     }
 
+    getCountOfPlayerHouses(playerId:string):number{
+        let suma = 0;
+        this.#getPlayerStreets(playerId)
+            .forEach(x => suma += this.#getStreetById(x).getHouseCount());
+        return suma;
+    }
+
     removePlayer(playerId:string){
         let playerStreets = this.#getPlayerStreets(playerId);
         playerStreets.forEach((streetId) => this.#getStreetById(streetId).destroyHouses());
