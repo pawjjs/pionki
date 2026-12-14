@@ -10,18 +10,28 @@
     Tax
 }
 
+export type Positions = {
+    readonly startPosition:string;
+    readonly endPosition:string;
+}
+
+export type Dices = {
+    readonly firstDice:number;
+    readonly secondDice:number;
+}
+
 export type BoardMoveResult = {
     readonly playerId:string;
-    readonly dices:number[];
-    readonly positions:string[];
+    readonly dices:Dices;
+    readonly positions:Positions;
     readonly endPositionSpaceType:SpaceType;
     passGo:boolean;
 }
 
 export type EscapeFromJailAttemptResult = {
     readonly playerId:string;
-    readonly dices:number[];
-    readonly positions:string[];
+    readonly dices:Dices;
+    readonly positions:Positions;
     readonly endPositionSpaceType:SpaceType;
     readonly isSuccess:boolean;
 }
@@ -43,16 +53,18 @@ export class Board {
     ]);
 
     constructor(playersIds:Array<string>) {
+        this.#playerPositions = new Map<string, number>();
         playersIds.forEach((id) => this.#playerPositions.set(id, 0));
+        console.log(this.#playerPositions);
     }
 
-    #rollDice(){
-        return [Math.floor(Math.random()*6), Math.floor(Math.random()*6)]
+    #rollDice():Dices{
+        return {firstDice: Math.floor(Math.random()*6), secondDice:Math.floor(Math.random()*6)};
     }
 
     getPositionByPlayerId(playerId:string){
         let position = this.#playerPositions.get(playerId);
-        if (position === undefined) throw Error("Player not found");
+        if (position === undefined) throw Error("Player with id: " + playerId +" not found");
         return position;
     }
 
@@ -82,14 +94,14 @@ export class Board {
         if (this.#getSpaceTypeByPosition(oldPosition) !== SpaceType.Prison)
             throw Error("Player not in prison");
 
-        if (rollDiceResult[0] !== rollDiceResult[1])
+        if (rollDiceResult.firstDice !== rollDiceResult.secondDice)
             return {playerId:playerId,
                 dices:rollDiceResult,
-                positions:[String(oldPosition), String(oldPosition)],
+                positions:{startPosition: String(oldPosition), endPosition: String(oldPosition)},
                 endPositionSpaceType: this.#getSpaceTypeByPosition(oldPosition),
                 isSuccess: false};
 
-        let diceSuma = rollDiceResult[0] + rollDiceResult[1];
+        let diceSuma = rollDiceResult.firstDice + rollDiceResult.secondDice;
 
 
         let newPosition = (oldPosition + diceSuma) % this.#spacesCount;
@@ -99,14 +111,14 @@ export class Board {
 
         return {playerId:playerId,
                 dices:rollDiceResult,
-                positions:[String(oldPosition), String(newPosition)],
+                positions:{startPosition:String(oldPosition), endPosition:String(newPosition)},
                 endPositionSpaceType: this.#getSpaceTypeByPosition(newPosition),
                 isSuccess: true};
     }
 
     movePlayerForward(playerId:string):BoardMoveResult{
         let rollDiceResult = this.#rollDice();
-        let diceSuma = rollDiceResult[0] + rollDiceResult[1];
+        let diceSuma = rollDiceResult.firstDice + rollDiceResult.secondDice;
 
         let oldPosition = this.getPositionByPlayerId(playerId);
         let newPosition = (oldPosition + diceSuma) % this.#spacesCount;
@@ -118,13 +130,14 @@ export class Board {
 
         return {playerId:playerId,
                 dices:rollDiceResult,
-                positions:[String(oldPosition), String(newPosition)],
+                positions:{startPosition:String(oldPosition), endPosition:String(newPosition)},
                 endPositionSpaceType: this.#getSpaceTypeByPosition(newPosition),
                 passGo: isPassGo};
 
     }
 
-    movePlayerForwardOnPosition(playerId:string, newPosition:number):BoardMoveResult{
+    movePlayerForwardOnPosition(playerId:string, newPositionId:string):BoardMoveResult{
+        let newPosition = Number(newPositionId);
         if (newPosition >= this.#spacesCount || newPosition < 0) throw Error("Position cant be bigger then 39");
 
         let oldPosition = this.getPositionByPlayerId(playerId);
@@ -135,8 +148,8 @@ export class Board {
 
 
         return {playerId:playerId,
-                dices:[0, 0],
-                positions:[String(oldPosition), String(newPosition)],
+                dices:{firstDice:0, secondDice:0},
+                positions:{startPosition:String(oldPosition), endPosition:String(newPosition)},
                 endPositionSpaceType: this.#getSpaceTypeByPosition(newPosition),
                 passGo: isPassGo};
 
@@ -145,18 +158,20 @@ export class Board {
     moveForwardToNearbySpaceWithType(playerId:string,spaceType:SpaceType):BoardMoveResult{
         let playerPosition = this.getPositionByPlayerId(playerId);
 
-        let sortedSpaces = Array.from(this.#spaceTypes.get(spaceType)??new Set<number>()) // xD
+        let sortedSpaces = Array.from(this.#spaceTypes.get(spaceType)??new Set<number>())
             .sort((a,b) => a - b);
 
-        for (let i = 0; i < sortedSpaces.length; i++)
-            if (playerPosition < sortedSpaces[i])
-                return this.movePlayerForwardOnPosition(playerId, i);
+        for (const x of sortedSpaces) {
+            if (x > this.getPositionByPlayerId(playerId))
+                return this.movePlayerForwardOnPosition(playerId, String(x));
+        }
+        return this.movePlayerForwardOnPosition(playerId, String(sortedSpaces[0]!));
 
-        throw Error("Doesnt find nearby position for space with type "+ spaceType.toString() + "player position: " + this.getPositionByPlayerId(playerId));
+
     }
 
     movePlayerToPrison(playerId:string){
-        let boardResult = this.movePlayerForwardOnPosition(playerId, 10);
+        let boardResult = this.movePlayerForwardOnPosition(playerId, String(10));
         boardResult.passGo = false;
         return boardResult;
     }

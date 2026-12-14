@@ -1,4 +1,4 @@
-﻿import {Card} from "./cards.js";
+﻿import {type Card} from "./cards.js";
 
 abstract class Deck {
     #cards: Array<Card>;
@@ -14,7 +14,7 @@ abstract class Deck {
         while (currentIndex != 0) {
             let randomIndex = Math.floor(Math.random() * currentIndex);
             currentIndex--;
-            [cards[currentIndex], cards[randomIndex]] = [cards[randomIndex], cards[currentIndex]];
+            [cards[currentIndex]!, cards[randomIndex]!] = [cards[randomIndex]!, cards[currentIndex]!];
         }
     }
 

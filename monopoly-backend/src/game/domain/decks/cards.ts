@@ -2,9 +2,9 @@
 
 export class ReplacePlayerOnPositionCard implements Card {
     readonly cardId:string;
-    readonly position:number;
+    readonly position:string;
 
-    constructor(cardId:string, position:number) {
+    constructor(cardId:string, position:string) {
         this.cardId = cardId;
         this.position = position
     }

@@ -1,4 +1,5 @@
-﻿import {Manager} from "./Manager.js";
+﻿import {type Manager} from "./Manager.js";
+import {GameException} from "../GameException.js";
 
 class Station {
     #id: string;
@@ -31,13 +32,14 @@ export class StationManager implements Manager{
     #playersStations: Map<string, Set<string>> = new Map<string, Set<string>>();
 
     constructor(playersIds: Array<string>) {
+
         for (let playerId of playersIds)
             this.#playersStations.set(playerId, new Set<string>());
     }
 
     #getStationById(stationId: string): Station {
         let station = this.#stations.find((station) => station.getId() === stationId);
-        if (station === undefined) throw Error("station not found");
+        if (station === undefined) throw new GameException("station with id: " + stationId + " not found");
         return station;
     }
 

@@ -1,4 +1,4 @@
-﻿import {Manager} from "./Manager.js";
+﻿import {type Manager} from "./Manager.js";
 
 class Street {
     #id: string;
@@ -91,13 +91,14 @@ export class StreetManager implements Manager{
     #playersStreets: Map<string, Set<string>> = new Map<string, Set<string>>;
 
     constructor(playersIds: Array<string>) {
+
         for (let playerId of playersIds)
             this.#playersStreets.set(playerId, new Set<string>());
     }
 
     #getStreetById(streetId: string): Street {
         let street = this.#streets.find((street) => street.getId() === streetId)
-        if (street === undefined) throw Error("street not found");
+        if (street === undefined) throw Error("street with id: " + streetId +" not found");
         return street;
     }
 
