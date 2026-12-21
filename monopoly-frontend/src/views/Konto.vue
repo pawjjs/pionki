@@ -19,7 +19,7 @@ async function zaloguj() {
   komunikat.value = ''
 
   try {
-    const odpowiedz = await fetch('http://localhost:3000/users/login', {
+    const odpowiedz = await fetch('/users/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -55,7 +55,7 @@ async function zarejestruj() {
   }
 
   try {
-    const odpowiedz = await fetch('http://localhost:3000/users/register', {
+    const odpowiedz = await fetch('/users/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
