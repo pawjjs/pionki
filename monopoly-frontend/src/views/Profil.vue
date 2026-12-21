@@ -13,7 +13,7 @@ async function pobierzProfil() {
   }
 
   try {
-    const odpowiedz = await fetch('http://localhost:3000/users/me', {
+    const odpowiedz = await fetch('/users/me', {
       headers: {
         'Authorization': `Bearer ${token}`
       }
